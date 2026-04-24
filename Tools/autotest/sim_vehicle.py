@@ -1459,40 +1459,57 @@ group_completion.add_option("", "--list-frame",
                             help="List the vehicle frames")
 parser.add_option_group(group_completion)
 
-# ... (existing code above)
 cmd_opts, cmd_args = parser.parse_args()
+# Gui cmd hook
+# --- STEP 1: Determine Contextual Vehicle ---
+# We need to know if we are in a vehicle folder BEFORE deciding to show the GUI
+autodetected_vehicle = None
+cwd = os.getcwd()
 
-# Logic: Start GUI if:
-# - User explicitly asked for it (--gui)
-# - OR User is NOT in a vehicle directory AND did not specify a vehicle (-v)
+# Traverse up the directory tree to allow for running inside sub-directories
+while cwd:
+    bname = os.path.basename(cwd)
+    if not bname:
+        break
+    
+    # 1. Check actual canonical vehicle names (e.g., "ArduCopter", "ArduPlane")
+    if bname in vinfo.options:
+        autodetected_vehicle = bname
+        break
+    # 2. Check aliases (e.g., "Copter" -> "ArduCopter", "APMrover2" -> "Rover")
+    elif bname in vehicle_map:
+        autodetected_vehicle = vehicle_map[bname]
+        break
+    elif bname.lower() in vehicle_map:
+        autodetected_vehicle = vehicle_map[bname.lower()]
+        break
+        
+    # Move up one directory level
+    cwd = os.path.dirname(cwd)
+
+# --- STEP 2: The GUI Logic ---
 should_show_gui = False
+
 if cmd_opts.gui:
+    # Rule 1: Explicitly asked for GUI
     should_show_gui = True
-elif cmd_opts.vehicle is None:
-    # Check if we are in a vehicle dir. If not, we need the GUI to ask the user.
-    curr_dir = os.path.basename(os.getcwd())
-    if curr_dir not in vehicle_map and curr_dir.lower() not in vehicle_map:
-        should_show_gui = True
+elif cmd_opts.vehicle is None and autodetected_vehicle is None:
+    # Rule 2: No CLI vehicle AND not in a vehicle directory
+    should_show_gui = True
 
 if should_show_gui:
     try:
         from sim_gui_helper import SimVehicleGUI
-        gui = SimVehicleGUI(cmd_opts, vinfo, vehicle_map)
+        # Pass the autodetected_vehicle to help the GUI set the default
+        gui = SimVehicleGUI(cmd_opts, vinfo, vehicle_map, autodetected_vehicle)
         if not gui.show_and_run():
-            sys.exit(0) # User closed the window
+            sys.exit(0) 
     except ImportError:
-        print("wxPython not found. Install it with: pip install wxPython")
-        if cmd_opts.gui: sys.exit(1)
-# End of Gui cmd hook
-if cmd_opts.list_vehicle:
-    print(' '.join(vinfo.options.keys()))
-    sys.exit(1)
-if cmd_opts.list_frame:
-    frame_options = sorted(vinfo.options[cmd_opts.list_frame]["frames"].keys())
-    frame_options_string = ' '.join(frame_options)
-    print(frame_options_string)
-    sys.exit(1)
-
+        if cmd_opts.gui:
+            print("wxPython not found. Install it with: pip install wxPython")
+            sys.exit(1)
+# Gui cmd Ended
+# normal ArduPilot launch logic below.
 # clean up processes at exit:
 atexit.register(kill_tasks)
 
